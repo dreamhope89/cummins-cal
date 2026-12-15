@@ -95,6 +95,7 @@
 <script>
 'use strict';
 var API = 'https://mspdatagateway.service.cummins.com.cn/api/intelect/search?ecmCode=';
+var DL  = 'https://mspdatagateway.service.cummins.com.cn/api/intelect/download?path=';
 
 var i18n = {
     vi: { title:'ECM Code', ph:'Nhập ECM Code', search:'Tìm', loading:'Đang tìm...',
@@ -187,11 +188,25 @@ function normalize(result){
     return [{ value: result }];
 }
 
-var DL_KEY = /url|download|file|path|link|addr/i;
+var FIELD = {
+    vi: { ecmCode:'ECM Code', fileName:'Tên file', fileSize:'Dung lượng', uploadDate:'Cập nhật', productId:'Product' },
+    en: { ecmCode:'ECM Code', fileName:'File name', fileSize:'Size', uploadDate:'Updated', productId:'Product' }
+};
+function fieldLabel(k){ return (FIELD[lang] && FIELD[lang][k]) || k; }
+
 function toLink(val){
     if (typeof val !== 'string') return null;
     if (/^https?:\/\//i.test(val)) return val;
-    if (val.charAt(0) === '/') return 'https://serviceinfo.cummins.com.cn' + val;
+    return null;
+}
+
+// Cummins tải file: download?path=<filePath>/<fileName> (đã URL-encode)
+function buildDownload(item){
+    if (item && item.filePath && item.fileName){
+        var p = String(item.filePath).replace(/\/+$/, '') + '/' + item.fileName;
+        return DL + encodeURIComponent(p);
+    }
+    for (var k in item){ var l = toLink(item[k]); if (l) return l; }
     return null;
 }
 
@@ -204,28 +219,35 @@ function renderResults(arr){
             var r = document.createElement('div'); r.className = 'row';
             r.textContent = String(item); card.appendChild(r); box.appendChild(card); return;
         }
-        var links = [];
-        Object.keys(item).forEach(function(key){
+        var shown = {};
+        function addRow(key, text){
+            var row = document.createElement('div'); row.className = 'row';
+            var b = document.createElement('b'); b.textContent = fieldLabel(key) + ': ';
+            row.appendChild(b); row.appendChild(document.createTextNode(text));
+            card.appendChild(row);
+        }
+        ['ecmCode','fileName','fileSize','uploadDate','productId'].forEach(function(key){
             var val = item[key];
             if (val === null || val === undefined || val === '') return;
-            if (typeof val === 'object'){ val = JSON.stringify(val); }
-            var row = document.createElement('div'); row.className = 'row';
-            var b = document.createElement('b'); b.textContent = key + ': ';
-            row.appendChild(b); row.appendChild(document.createTextNode(String(val)));
-            card.appendChild(row);
-            var href = toLink(item[key]);
-            if (href || DL_KEY.test(key)){
-                if (!href && typeof item[key] === 'string' && item[key].charAt(0) === '/') href = 'https://serviceinfo.cummins.com.cn' + item[key];
-                if (href) links.push(href);
-            }
+            shown[key] = true;
+            if (key === 'fileSize') val = val + ' MB';
+            addRow(key, String(val));
         });
-        // bỏ trùng link
-        links.filter(function(v,i){ return links.indexOf(v)===i; }).forEach(function(href){
+        // trường lạ (phòng khi API đổi) — hiện nốt, trừ đường dẫn nội bộ
+        Object.keys(item).forEach(function(key){
+            if (shown[key] || key === 'filePath') return;
+            var val = item[key];
+            if (val === null || val === undefined || val === '') return;
+            if (typeof val === 'object') val = JSON.stringify(val);
+            addRow(key, String(val));
+        });
+        var href = buildDownload(item);
+        if (href){
             var a = document.createElement('a'); a.className = 'dl'; a.href = href;
-            a.target = '_blank'; a.rel = 'noopener'; a.textContent = t('download');
-            card.appendChild(a); card.appendChild(document.createElement('br'));
-        });
-        if (links.length === 0){
+            a.setAttribute('download', item.fileName || '');
+            a.textContent = t('download');
+            card.appendChild(a);
+        } else {
             var note = document.createElement('div'); note.className = 'note'; note.textContent = t('noLink');
             card.appendChild(note);
         }
