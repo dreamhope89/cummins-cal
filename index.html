@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#d8102f">
+    <title>Cummins Calibration</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+            background: #f4f5f7; color: #222; margin: 0;
+        }
+        .wrap { max-width: 640px; margin: 0 auto; background: #fff; min-height: 100vh; }
+        header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 14px 16px; background: #d8102f; color: #fff;
+            padding-top: calc(14px + env(safe-area-inset-top));
+        }
+        header h1 { margin: 0; font-size: 19px; letter-spacing: .3px; }
+        .lang-switch {
+            background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.5);
+            color: #fff; cursor: pointer; font-size: 14px; font-weight: 600;
+            padding: 6px 12px; border-radius: 8px;
+        }
+        .search { padding: 18px 16px 6px; }
+        .search label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; color: #555; }
+        .search input {
+            width: 100%; padding: 13px 14px; font-size: 18px; margin-bottom: 10px;
+            border: 1.5px solid #ccc; border-radius: 10px; outline: none;
+        }
+        .search input:focus { border-color: #d8102f; }
+        .btn {
+            width: 100%; padding: 14px; background: #d8102f; color: #fff; border: none;
+            border-radius: 10px; cursor: pointer; font-size: 18px; font-weight: 700;
+        }
+        .btn:active { background: #b00d26; }
+        .chips { padding: 8px 16px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+        .chip {
+            background: #eee; border: none; border-radius: 16px; padding: 6px 12px;
+            font-size: 13px; cursor: pointer; color: #333;
+        }
+        .status { padding: 24px 16px; text-align: center; color: #666; }
+        .status.error { color: #c0122c; }
+        .spinner {
+            width: 34px; height: 34px; margin: 0 auto 10px; border: 4px solid #eee;
+            border-top-color: #d8102f; border-radius: 50%; animation: spin .8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .retry { margin-top: 12px; background: #333; color:#fff; border:none; border-radius:8px; padding:10px 18px; font-size:14px; cursor:pointer; }
+        .results { padding: 6px 16px 24px; }
+        .card {
+            border: 1px solid #e3e3e3; border-radius: 12px; padding: 14px; margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,.05);
+        }
+        .card .row { font-size: 14px; margin: 4px 0; word-break: break-word; }
+        .card .row b { color: #555; }
+        .dl {
+            display: inline-block; margin-top: 10px; background: #0a7d2c; color: #fff;
+            text-decoration: none; padding: 11px 16px; border-radius: 9px; font-weight: 700; font-size: 15px;
+        }
+        .note { color: #999; font-size: 12px; margin-top: 6px; }
+        .raw-toggle { margin: 4px 16px 24px; }
+        .raw-toggle button { background: none; border: none; color: #0a66c2; font-size: 13px; cursor: pointer; padding: 0; text-decoration: underline; }
+        pre.raw {
+            background: #1e1e1e; color: #d4d4d4; padding: 12px; border-radius: 8px;
+            overflow: auto; font-size: 12px; margin: 8px 16px 24px; display: none;
+        }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <h1>Cummins Calibration</h1>
+        <button class="lang-switch" id="langBtn" onclick="toggleLanguage()">EN</button>
+    </header>
+
+    <div class="search">
+        <label id="lbl" for="ecmCode">ECM Code</label>
+        <input type="text" id="ecmCode" placeholder="Nhập ECM Code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
+        <button class="btn" id="searchBtn" onclick="searchCalibration()">Tìm</button>
+    </div>
+    <div class="chips" id="chips"></div>
+
+    <div class="status" id="status" style="display:none;"></div>
+    <div class="results" id="results"></div>
+    <div class="raw-toggle" id="rawToggle" style="display:none;">
+        <button onclick="toggleRaw()" id="rawBtn">Xem dữ liệu gốc (JSON)</button>
+    </div>
+    <pre class="raw" id="raw"></pre>
+</div>
+
+<script>
+'use strict';
+var API = 'https://mspdatagateway.service.cummins.com.cn/api/intelect/search?ecmCode=';
+
+var i18n = {
+    vi: { title:'ECM Code', ph:'Nhập ECM Code', search:'Tìm', loading:'Đang tìm...',
+          noResults:'Không tìm thấy calibration cho mã này.', serverErr:'Lỗi máy chủ',
+          netErr:'Không kết nối được máy chủ. Thử lại sau.',
+          rate:'Máy chủ đang giới hạn truy cập — đợi 1–2 phút rồi thử lại.',
+          retry:'Thử lại', download:'⬇ Tải file', noLink:'(chưa rõ link tải trực tiếp)',
+          rawShow:'Xem dữ liệu gốc (JSON)', rawHide:'Ẩn dữ liệu gốc', recent:'Mã gần đây', langBtn:'EN' },
+    en: { title:'ECM Code', ph:'Enter ECM Code', search:'Search', loading:'Searching...',
+          noResults:'No calibration found for this code.', serverErr:'Server error',
+          netErr:'Cannot connect to server. Please try again later.',
+          rate:'Server is rate-limiting — wait 1–2 minutes and try again.',
+          retry:'Retry', download:'⬇ Download', noLink:'(no direct download link)',
+          rawShow:'View raw data (JSON)', rawHide:'Hide raw data', recent:'Recent', langBtn:'VI' }
+};
+
+var lang = 'vi';
+try { lang = localStorage.getItem('lang') || 'vi'; } catch(e){}
+var lastQuery = '';
+
+function t(k){ return i18n[lang][k]; }
+
+function applyLang(){
+    document.getElementById('langBtn').textContent = t('langBtn');
+    document.getElementById('lbl').textContent = t('title');
+    document.getElementById('ecmCode').placeholder = t('ph');
+    document.getElementById('searchBtn').textContent = t('search');
+    var raw = document.getElementById('raw');
+    document.getElementById('rawBtn').textContent = raw.style.display === 'block' ? t('rawHide') : t('rawShow');
+    renderChips();
+}
+
+function toggleLanguage(){
+    lang = lang === 'vi' ? 'en' : 'vi';
+    try { localStorage.setItem('lang', lang); } catch(e){}
+    applyLang();
+}
+
+// ---- Lịch sử mã gần đây ----
+function getHistory(){ try { return JSON.parse(localStorage.getItem('history')) || []; } catch(e){ return []; } }
+function addHistory(code){
+    try {
+        var h = getHistory().filter(function(x){ return x !== code; });
+        h.unshift(code); h = h.slice(0, 8);
+        localStorage.setItem('history', JSON.stringify(h));
+    } catch(e){}
+}
+function renderChips(){
+    var box = document.getElementById('chips');
+    var h = getHistory();
+    box.innerHTML = '';
+    h.forEach(function(code){
+        var b = document.createElement('button');
+        b.className = 'chip'; b.textContent = code;
+        b.onclick = function(){ document.getElementById('ecmCode').value = code; searchCalibration(); };
+        box.appendChild(b);
+    });
+}
+
+function showStatus(msg, isError, withRetry){
+    var s = document.getElementById('status');
+    s.className = 'status' + (isError ? ' error' : '');
+    s.innerHTML = '';
+    var p = document.createElement('div'); p.textContent = msg; s.appendChild(p);
+    if (withRetry){
+        var r = document.createElement('button');
+        r.className = 'retry'; r.textContent = t('retry');
+        r.onclick = searchCalibration; s.appendChild(r);
+    }
+    s.style.display = 'block';
+}
+function showLoading(){
+    var s = document.getElementById('status');
+    s.className = 'status';
+    s.innerHTML = '<div class="spinner"></div><div>' + t('loading') + '</div>';
+    s.style.display = 'block';
+}
+function hideStatus(){ document.getElementById('status').style.display = 'none'; }
+
+// Chuẩn hoá result về mảng
+function normalize(result){
+    if (result == null) return [];
+    if (Array.isArray(result)) return result;
+    if (typeof result === 'object'){
+        if (Array.isArray(result.list)) return result.list;
+        if (Array.isArray(result.data)) return result.data;
+        if (Array.isArray(result.records)) return result.records;
+        return [result];
+    }
+    return [{ value: result }];
+}
+
+var DL_KEY = /url|download|file|path|link|addr/i;
+function toLink(val){
+    if (typeof val !== 'string') return null;
+    if (/^https?:\/\//i.test(val)) return val;
+    if (val.charAt(0) === '/') return 'https://serviceinfo.cummins.com.cn' + val;
+    return null;
+}
+
+function renderResults(arr){
+    var box = document.getElementById('results');
+    box.innerHTML = '';
+    arr.forEach(function(item){
+        var card = document.createElement('div'); card.className = 'card';
+        if (item === null || typeof item !== 'object'){
+            var r = document.createElement('div'); r.className = 'row';
+            r.textContent = String(item); card.appendChild(r); box.appendChild(card); return;
+        }
+        var links = [];
+        Object.keys(item).forEach(function(key){
+            var val = item[key];
+            if (val === null || val === undefined || val === '') return;
+            if (typeof val === 'object'){ val = JSON.stringify(val); }
+            var row = document.createElement('div'); row.className = 'row';
+            var b = document.createElement('b'); b.textContent = key + ': ';
+            row.appendChild(b); row.appendChild(document.createTextNode(String(val)));
+            card.appendChild(row);
+            var href = toLink(item[key]);
+            if (href || DL_KEY.test(key)){
+                if (!href && typeof item[key] === 'string' && item[key].charAt(0) === '/') href = 'https://serviceinfo.cummins.com.cn' + item[key];
+                if (href) links.push(href);
+            }
+        });
+        // bỏ trùng link
+        links.filter(function(v,i){ return links.indexOf(v)===i; }).forEach(function(href){
+            var a = document.createElement('a'); a.className = 'dl'; a.href = href;
+            a.target = '_blank'; a.rel = 'noopener'; a.textContent = t('download');
+            card.appendChild(a); card.appendChild(document.createElement('br'));
+        });
+        if (links.length === 0){
+            var note = document.createElement('div'); note.className = 'note'; note.textContent = t('noLink');
+            card.appendChild(note);
+        }
+        box.appendChild(card);
+    });
+}
+
+function toggleRaw(){
+    var r = document.getElementById('raw');
+    r.style.display = r.style.display === 'block' ? 'none' : 'block';
+    document.getElementById('rawBtn').textContent = r.style.display === 'block' ? t('rawHide') : t('rawShow');
+}
+
+async function searchCalibration(){
+    var code = document.getElementById('ecmCode').value.trim();
+    if (!code) return;
+    lastQuery = code;
+    document.getElementById('results').innerHTML = '';
+    document.getElementById('rawToggle').style.display = 'none';
+    document.getElementById('raw').style.display = 'none';
+    document.getElementById('raw').textContent = '';
+    showLoading();
+
+    var ctrl = new AbortController();
+    var tid = setTimeout(function(){ ctrl.abort(); }, 15000);
+    try {
+        var res = await fetch(API + encodeURIComponent(code), { signal: ctrl.signal });
+        clearTimeout(tid);
+        if (!res.ok){
+            if (res.status === 429) showStatus(t('rate'), true, true);
+            else showStatus(t('netErr'), true, true);
+            return;
+        }
+        var data = await res.json();
+        if (data.errcode !== 0){ showStatus((data.errmsg || t('serverErr')), true, true); return; }
+
+        addHistory(code); renderChips();
+        var arr = normalize(data.result);
+        // dữ liệu gốc
+        document.getElementById('raw').textContent = JSON.stringify(data, null, 2);
+        document.getElementById('rawToggle').style.display = 'block';
+
+        if (arr.length === 0){ showStatus(t('noResults'), false, false); return; }
+        hideStatus();
+        renderResults(arr);
+    } catch(e){
+        clearTimeout(tid);
+        if (e.name === 'AbortError') showStatus(t('netErr'), true, true);
+        else showStatus(t('netErr'), true, true);
+    }
+}
+
+document.getElementById('ecmCode').addEventListener('keypress', function(e){
+    if (e.key === 'Enter') searchCalibration();
+});
+
+applyLang();
+renderChips();
+</script>
+</body>
+</html>
